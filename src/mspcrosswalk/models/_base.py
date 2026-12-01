@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Mapping
+from collections.abc import Mapping
+from typing import Any
 
 
 def known_fields(cls: type, data: Mapping[str, Any]) -> dict[str, Any]:

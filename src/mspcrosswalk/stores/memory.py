@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import copy
-from typing import Iterator, Optional
+from collections.abc import Iterator
+from typing import Optional
 
 from mspcrosswalk.models.entity import Entity, EntityKind
 from mspcrosswalk.stores.base import KindLike, MappingStore

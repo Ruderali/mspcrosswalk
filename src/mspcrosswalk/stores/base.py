@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import abc
-from typing import Iterator, Optional, Union
+from collections.abc import Iterator
+from typing import Optional, Union
 
 from mspcrosswalk.exceptions import MappingConflictError, NotFoundError
 from mspcrosswalk.models.entity import Entity, EntityKind, PlatformRef
@@ -26,7 +27,9 @@ class MappingStore(abc.ABC):
         """Return the entity with ``canonical_id``, or None."""
 
     @abc.abstractmethod
-    def find(self, platform: str, native_id: str, kind: KindLike = EntityKind.COMPANY) -> Optional[Entity]:
+    def find(
+        self, platform: str, native_id: str, kind: KindLike = EntityKind.COMPANY
+    ) -> Optional[Entity]:
         """Return the entity that has a ref ``(kind, platform, native_id)``, or None."""
 
     @abc.abstractmethod
