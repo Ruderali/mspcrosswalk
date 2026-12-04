@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "mspcrosswalk"
 dynamic = ["version"]
-description = "Cross-platform company and device identity mapping and count reconciliation for MSP tooling"
+description = "Cross-platform identity mapping and typed archetypes (companies, subunits, devices) for MSP tooling"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
 authors = [
     {name = "Rowan", email = "brookerowan@gmail.com"}
 ]
-keywords = ["msp", "identity", "mapping", "reconciliation", "crosswalk", "psa", "rmm"]
+keywords = ["msp", "identity", "mapping", "crosswalk", "psa", "rmm", "n-central", "connectwise", "threatlocker"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -33,11 +33,30 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
+# Mappers from each client's own models. Clients not on PyPI yet are pinned to a commit.
+ncentral = [
+    "npycentral>=0.4,<0.5",
+    "tzdata; sys_platform == 'win32'",  # npycentral needs a zoneinfo database
+]
+cwmanage = ["ConnectPyse-Manage>=0.0.7,<0.1"]
+threatlocker = [
+    "threatlockerpy @ git+https://github.com/Ruderali/threatlockerpy@cc4e8ff0c0bb898dbd34f7fed24ccdb7983346fd",
+    "mspcore @ git+https://github.com/Ruderali/mspcore@v0.1.0",
+]
+cloudradial = [
+    "cloudradialpy @ git+https://github.com/Ruderali/cloudradialpy@783049d78586345e5591186747e1b4f32c171323",
+    "mspcore @ git+https://github.com/Ruderali/mspcore@v0.1.0",
+]
+avepoint = [
+    "avepointpy @ git+https://github.com/Ruderali/avepointpy@5c91c9d7f0fde18b953cc8164aeab33113c52eda",
+    "mspcore @ git+https://github.com/Ruderali/mspcore@v0.1.0",
+]
+mappers = ["mspcrosswalk[ncentral,cwmanage,threatlocker,cloudradial,avepoint]"]
 testing = [
     "pytest>=7.4.0",
 ]
 dev = [
-    "mspcrosswalk[testing]",
+    "mspcrosswalk[testing,mappers]",
     "pytest-cov>=4.1.0",
     "black>=23.7.0",
     "ruff>=0.4.0",
@@ -53,6 +72,9 @@ Issues = "https://github.com/Ruderali/mspcrosswalk/issues"
 
 [tool.hatch.version]
 path = "src/mspcrosswalk/_version.py"
+
+[tool.hatch.metadata]
+allow-direct-references = true  # git-pinned client extras until they reach PyPI
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mspcrosswalk"]
@@ -89,3 +111,8 @@ strict = true
 warn_unreachable = true
 files = ["src/mspcrosswalk"]
 
+[[tool.mypy.overrides]]
+# Client libraries without type information (no py.typed marker).
+module = ["npycentral.*", "connectwise.*", "threatlockerpy.*", "cloudradialpy.*"]
+ignore_missing_imports = true
+follow_untyped_imports = false
