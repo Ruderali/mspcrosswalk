@@ -96,9 +96,12 @@ All are dataclasses; every field is optional. Shared bookkeeping on every archet
 |---|---|---|
 | `Company` | `name`, `role` (`CompanyRole`: client / vendor / prospect / self), `identifier`, `primary_domain`, `domains`, `website`, `phone`, `active`, `address` | `primary_domain` |
 | `Subunit` | `name`, `kind` (`SubunitKind`: location / device_class / department / other), `description`, `company_id`, `parent`, `location_id` | |
-| `Device` | `hostname`, `serial`, `device_type` (`DeviceType`), `description`, `company_id`, `subunit_id`, `last_seen`, `hardware`, `os`, `network`, `agent`, `firmware` | `serial`, `network.mac_addresses` |
+| `Device` | `hostname`, `serial`, `device_type` (`DeviceType`), `ownership` (`Ownership`: owned / leased / client_supplied / other), `description`, `company_id`, `subunit_id`, `last_seen`, `hardware`, `os`, `network`, `agent`, `firmware` | `serial`, `network.mac_addresses` |
 
-`DeviceType`: workstation, server, network, printer, mobile, virtual, hypervisor, storage, other.
+`DeviceType`: laptop, desktop, workstation, server, hypervisor_host, virtual_machine, firewall,
+switch, router, wireless_ap, network, storage, ups, printer, mobile, other. `workstation` and
+`network` are coarse fallbacks for platforms that don't say more; mappers leave the field `None`
+for classes they don't recognise. `VIRTUAL` and `HYPERVISOR` remain as aliases of the 0.2.0 names.
 ID fields on archetypes (`company_id`, `subunit_id`, `parent`, `location_id`) hold canonical IDs,
 never platform IDs.
 
@@ -106,7 +109,7 @@ never platform IDs.
 
 | Facet | Fields |
 |---|---|
-| `Hardware` | `manufacturer`, `model`, `cpu`, `ram_bytes`, `warranty_expiry` (date), `virtual` |
+| `Hardware` | `manufacturer`, `model`, `cpu`, `ram_bytes`, `purchase_date`, `warranty_start`, `warranty_expiry`, `end_of_life`, `end_of_support` (all dates), `virtual` |
 | `OperatingSystem` | `name`, `version`, `build`, `edition`, `architecture` |
 | `NetworkInterfaces` | `ip_addresses`, `mac_addresses` (normalised `aa:bb:..`), `external_ip`, `domain` |
 | `Agent` | `agent_version`, `online`, `last_user` |
@@ -195,8 +198,8 @@ Normalisers: `normalise_name`, `normalise_domain`, `normalise_hostname`, `normal
 
 | Module | Functions | Ref attributes |
 |---|---|---|
-| `ncentral` | `to_company` / `company_ref` (Customer), `to_subunit` / `subunit_ref` (Site), `to_device` / `device_ref` (Device; uses loaded assets if present), `device_type(device_class)` | `external_id`, `external_id2`; sites `company_id`; devices `company_id`, `subunit_id` |
-| `cwmanage` | `to_company` / `company_ref` (Company), `to_device` / `device_ref` (Configuration; call only for device-like types) | `identifier`, `website`; devices `company_id` |
+| `ncentral` | `to_company` / `company_ref` (Customer), `to_subunit` / `subunit_ref` (Site), `to_device` / `device_ref` (Device; uses loaded assets if present, including warranty expiry), `device_type(device_class)` | `external_id`, `external_id2`; sites `company_id`; devices `company_id`, `subunit_id` |
+| `cwmanage` | `to_company` / `company_ref` (Company), `to_device` / `device_ref` (Configuration; call only for device-like types; purchase date falls back to installation date) | `identifier`, `website`; devices `company_id` |
 | `threatlocker` | `to_company` / `company_ref` (Organization), `to_device` / `device_ref` (Computer) | devices `company_id` |
 | `cloudradial` | `to_company` / `company_ref` (Company), `to_device` / `device_ref` (Endpoint) | `psa_id`, `psa_identifier`; devices `company_id` |
 | `avepoint` | `to_company` / `company_ref` (Customer) | `tenant_ids` |

@@ -59,17 +59,47 @@ class SubunitKind(str, enum.Enum):
 
 
 class DeviceType(str, enum.Enum):
-    """Broad device category."""
+    """Device category, fine-grained enough for hardware-lifecycle work.
 
+    ``workstation`` and ``network`` are the coarse fallbacks for platforms that don't say
+    whether a workstation is a laptop or a desktop, or which kind of network device it is.
+    Mappers leave the field ``None`` when a platform's class is unknown, and use ``other``
+    only when the platform itself says "other".
+    """
+
+    LAPTOP = "laptop"
+    DESKTOP = "desktop"
     WORKSTATION = "workstation"
     SERVER = "server"
+    HYPERVISOR_HOST = "hypervisor_host"
+    VIRTUAL_MACHINE = "virtual_machine"
+    FIREWALL = "firewall"
+    SWITCH = "switch"
+    ROUTER = "router"
+    WIRELESS_AP = "wireless_ap"
     NETWORK = "network"
+    STORAGE = "storage"
+    UPS = "ups"
     PRINTER = "printer"
     MOBILE = "mobile"
-    VIRTUAL = "virtual"
-    HYPERVISOR = "hypervisor"
-    STORAGE = "storage"
     OTHER = "other"
+
+    # 0.2.0 names, kept as aliases so existing code keeps working.
+    VIRTUAL = "virtual_machine"
+    HYPERVISOR = "hypervisor_host"
+
+
+class Ownership(str, enum.Enum):
+    """Who owns a device."""
+
+    OWNED = "owned"
+    LEASED = "leased"
+    CLIENT_SUPPLIED = "client_supplied"
+    OTHER = "other"
+
+
+# DeviceType values renamed in Device schema version 2.
+_DEVICE_TYPE_V1 = {"virtual": "virtual_machine", "hypervisor": "hypervisor_host"}
 
 
 class Conflict(NamedTuple):
@@ -242,11 +272,13 @@ class Device(Archetype):
     """
 
     TYPE = "device"
+    VERSION = 2
     IDENTITY_FIELDS = ("serial", "network.mac_addresses")
 
     hostname: Optional[str] = None
     serial: Optional[str] = None
     device_type: Optional[DeviceType] = None
+    ownership: Optional[Ownership] = None
     description: Optional[str] = None
     company_id: Optional[str] = None
     subunit_id: Optional[str] = None
@@ -257,6 +289,16 @@ class Device(Archetype):
     agent: Optional[Agent] = None
     firmware: Optional[Firmware] = None
 
+    @classmethod
+    def upgrade(cls, data: dict[str, Any], from_version: int) -> dict[str, Any]:
+        """Version 1 (0.2.0) to 2: renamed device types; ``ownership`` added."""
+        if from_version == 1:
+            out = dict(data)
+            kind = out.get("device_type")
+            out["device_type"] = _DEVICE_TYPE_V1.get(kind, kind) if kind else kind
+            return out
+        return super().upgrade(data, from_version)
+
 
 __all__ = [
     "MANUAL",
@@ -266,6 +308,7 @@ __all__ = [
     "Conflict",
     "Device",
     "DeviceType",
+    "Ownership",
     "Subunit",
     "SubunitKind",
     "is_gap",

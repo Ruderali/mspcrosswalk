@@ -34,6 +34,7 @@ from mspcrosswalk.models.archetypes import (
     Conflict,
     Device,
     DeviceType,
+    Ownership,
     Subunit,
     SubunitKind,
 )
@@ -95,7 +96,8 @@ def sample_device() -> Device:
     d = Device(
         hostname="ACME-PC01",
         serial="5CG1234XYZ",
-        device_type=DeviceType.WORKSTATION,
+        device_type=DeviceType.DESKTOP,
+        ownership=Ownership.LEASED,
         description="Reception PC",
         company_id="c" * 32,
         subunit_id="s" * 32,
@@ -105,7 +107,11 @@ def sample_device() -> Device:
             model="EliteDesk 800",
             cpu="Intel Core i5",
             ram_bytes=17179869184,
+            purchase_date=date(2025, 6, 30),
+            warranty_start=date(2025, 7, 1),
             warranty_expiry=date(2028, 6, 30),
+            end_of_life=date(2030, 1, 1),
+            end_of_support=date(2031, 1, 1),
             virtual=False,
         ),
         os=OperatingSystem(

@@ -63,7 +63,9 @@ def company_ref(company: CrCompany, platform: str = PLATFORM) -> PlatformRef:
 def to_device(endpoint: Endpoint, platform: str = PLATFORM) -> Device:
     """A CloudRadial endpoint as a :class:`Device`."""
     kind = None
-    if endpoint.is_server is not None:
+    if endpoint.is_virtual:
+        kind = DeviceType.VIRTUAL_MACHINE
+    elif endpoint.is_server is not None:
         kind = DeviceType.SERVER if endpoint.is_server else DeviceType.WORKSTATION
     record = Device(
         hostname=text(endpoint.machine_name) or text(endpoint.name),

@@ -13,12 +13,13 @@ N-central's ``externalId`` fields often hold a PSA company ID: pair them with an
 candidate_platform="psa")``) to link on it.
 
 Devices map the fields of the device list call. If the device's assets were loaded
-(``device.load_assets()``, one API call per device), serial, hardware and network fields
-are filled from them too; the mapper never loads them itself.
+(``device.load_assets()``, one API call per device), serial, hardware (including warranty
+expiry), OS and network fields are filled from them too; the mapper never loads them itself.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 try:
@@ -36,6 +37,7 @@ from mspcrosswalk.mappers._common import (
     native_id,
     text,
     texts,
+    to_date,
     to_datetime,
     to_int,
     with_raw,
@@ -54,31 +56,36 @@ PLATFORM = "ncentral"
 
 _ADDRESS_FIELDS = ("street1", "street2", "city", "stateProv", "postalCode", "country")
 
-# Checked in order against the lower-cased deviceClass / deviceClassLabel.
+# Checked in order against the lower-cased deviceClass / deviceClassLabel, as whole words.
 _DEVICE_CLASSES: tuple[tuple[str, DeviceType], ...] = (
-    ("virtual", DeviceType.VIRTUAL),
-    ("esx", DeviceType.HYPERVISOR),
-    ("hyper-v", DeviceType.HYPERVISOR),
-    ("server", DeviceType.SERVER),
-    ("laptop", DeviceType.WORKSTATION),
-    ("workstation", DeviceType.WORKSTATION),
-    ("printer", DeviceType.PRINTER),
-    ("mobile", DeviceType.MOBILE),
-    ("nas", DeviceType.STORAGE),
-    ("storage", DeviceType.STORAGE),
-    ("network", DeviceType.NETWORK),
-    ("switch", DeviceType.NETWORK),
-    ("router", DeviceType.NETWORK),
-    ("firewall", DeviceType.NETWORK),
-    ("other", DeviceType.OTHER),
+    (r"virtual", DeviceType.VIRTUAL_MACHINE),
+    (r"esxi?|hyper-v|hypervisor", DeviceType.HYPERVISOR_HOST),
+    (r"servers?", DeviceType.SERVER),
+    (r"laptops?|notebooks?", DeviceType.LAPTOP),
+    (r"desktops?", DeviceType.DESKTOP),
+    (r"workstations?", DeviceType.WORKSTATION),
+    (r"firewalls?", DeviceType.FIREWALL),
+    (r"switch(es)?", DeviceType.SWITCH),
+    (r"routers?", DeviceType.ROUTER),
+    (r"wireless|access points?|wap", DeviceType.WIRELESS_AP),
+    (r"ups|power", DeviceType.UPS),
+    (r"printers?", DeviceType.PRINTER),
+    (r"mobile|phones?|tablets?", DeviceType.MOBILE),
+    (r"nas|san|storage", DeviceType.STORAGE),
+    (r"network", DeviceType.NETWORK),
+    (r"other", DeviceType.OTHER),
 )
+_DEVICE_CLASS_RES = tuple((re.compile(r"\b(?:" + p + r")\b"), kind) for p, kind in _DEVICE_CLASSES)
 
 
 def device_type(device_class: Optional[str]) -> Optional[DeviceType]:
-    """Map an N-central device class name to a :class:`DeviceType` (None if unknown)."""
+    """Map an N-central device class name to a :class:`DeviceType` (None if unknown).
+
+    "Switch/Router" maps to ``switch``: the first match in a fixed order wins.
+    """
     lowered = (device_class or "").lower()
-    for needle, kind in _DEVICE_CLASSES:
-        if needle in lowered:
+    for pattern, kind in _DEVICE_CLASS_RES:
+        if pattern.search(lowered):
             return kind
     return None
 
@@ -153,15 +160,18 @@ def _assets(device: NcDevice, record: Device) -> None:
     adapters = list(getattr(data, "networkadapter", None) or [])
     processor = getattr(data, "processor", None)
     os_info = getattr(data, "os", None)
+    detailed = getattr(getattr(data, "_extra", None), "device", None)
+    warranty = to_date(text(getattr(detailed, "warrantyexpirydate", None)))
     if system is not None:
         record.serial = text(getattr(system, "serialnumber", None))
-        record.hardware = facet(
-            Hardware,
-            manufacturer=text(getattr(system, "manufacturer", None)),
-            model=text(getattr(system, "model", None)),
-            cpu=text(getattr(processor, "name", None)),
-            ram_bytes=to_int(getattr(system, "totalphysicalmemory", None)),
-        )
+    record.hardware = facet(
+        Hardware,
+        manufacturer=text(getattr(system, "manufacturer", None)),
+        model=text(getattr(system, "model", None)),
+        cpu=text(getattr(processor, "name", None)),
+        ram_bytes=to_int(getattr(system, "totalphysicalmemory", None)),
+        warranty_expiry=warranty,
+    )
     ips = texts(getattr(a, "ipaddress", None) for a in adapters)
     found_macs = macs(getattr(a, "macaddress", None) for a in adapters)
     record.network = facet(NetworkInterfaces, ip_addresses=ips, mac_addresses=found_macs)

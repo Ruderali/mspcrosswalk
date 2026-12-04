@@ -140,7 +140,8 @@ There are no per-field rules ("warranty from IT Glue"); that's a
 
 ```python
 device.set_field("hardware.warranty_expiry", "2028-06-30")         # on this object
-cw.set_manual(device.entity_id, "hardware.warranty_expiry", "2028-06-30")   # persisted
+cw.set_manual(device.entity_id, "hardware.end_of_support", "2031-01-14")   # persisted
+cw.set_manual(device.entity_id, "ownership", "leased")
 ```
 
 Manual values fill whatever gaps remain after every platform, with source `"manual"`.
@@ -235,6 +236,14 @@ trips of every model, and that decisions and relationships persist. See the
 - [docs/recipes/](docs/recipes/README.md): stores, count reconciliation, per-field precedence,
   coverage and migration.
 - [docs/agents.md](docs/agents.md): guidance for AI agents using this library.
+
+## Upgrading from 0.2
+
+0.3 adds hardware-lifecycle fields: finer `DeviceType` values (laptop, desktop, firewall,
+switch, router, wireless AP, UPS and more), `Device.ownership`, and `Hardware.purchase_date`,
+`warranty_start`, `end_of_life` and `end_of_support`. `Device` and `Hardware` are now schema
+version 2; version 1 payloads written by 0.2 load unchanged (`virtual` and `hypervisor` device
+types become `virtual_machine` and `hypervisor_host`), and the old enum names still work.
 
 ## Upgrading from 0.1
 

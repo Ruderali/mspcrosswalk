@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional
+from typing import Any, Optional
 
 from mspcrosswalk.models._serial import Model
 
@@ -20,16 +20,33 @@ class Facet(Model):
 
 @dataclass
 class Hardware(Facet):
-    """Physical or virtual hardware."""
+    """Physical or virtual hardware, with the dates a lifecycle forecast needs.
+
+    ``purchase_date`` holds the purchase date, or the installation date where that is all a
+    platform records. ``end_of_life`` and ``end_of_support`` are the manufacturer's dates
+    for the model; platforms rarely report them, so they are usually filled by hand.
+    """
 
     TYPE = "hardware"
+    VERSION = 2
 
     manufacturer: Optional[str] = None
     model: Optional[str] = None
     cpu: Optional[str] = None
     ram_bytes: Optional[int] = None
+    purchase_date: Optional[date] = None
+    warranty_start: Optional[date] = None
     warranty_expiry: Optional[date] = None
+    end_of_life: Optional[date] = None
+    end_of_support: Optional[date] = None
     virtual: Optional[bool] = None
+
+    @classmethod
+    def upgrade(cls, data: dict[str, Any], from_version: int) -> dict[str, Any]:
+        """Version 1 (0.2.0) to 2 only added nullable date fields."""
+        if from_version == 1:
+            return dict(data)
+        return super().upgrade(data, from_version)
 
 
 @dataclass

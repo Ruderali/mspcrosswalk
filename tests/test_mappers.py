@@ -127,6 +127,13 @@ def test_ncentral_device_from_list_call(nc):
     assert_round_trips(ref)
 
 
+class _ExtraWithDevice:
+    """Stands in for npycentral's ExtraData, whose constructor needs every asset list."""
+
+    def __init__(self, device):
+        self.device = device
+
+
 def test_ncentral_device_with_loaded_assets(nc):
     from npycentral.models import Device as NcDevice
     from npycentral.models import DeviceAssets
@@ -135,7 +142,15 @@ def test_ncentral_device_with_loaded_assets(nc):
     device = NcDevice.from_dict(nc_device_payload(siteId=None))
     device.assets = DeviceAssets(
         data=m.DeviceAssetsData(
-            _extra=None,
+            _extra=_ExtraWithDevice(
+                m.DeviceDetailed.from_dict(
+                    {
+                        "customerid": "100",
+                        "createdon": "2024-01-01",
+                        "warrantyexpirydate": "2028-06-30",
+                    }
+                )
+            ),
             os=m.OSBasic(reportedos="Windows 11", osarchitecture="64-bit", version="10.0.22631"),
             application=[],
             computersystem=m.ComputerSystemBasic(
@@ -168,6 +183,7 @@ def test_ncentral_device_with_loaded_assets(nc):
     assert d.serial == "5CG1234"
     assert (d.hardware.manufacturer, d.hardware.model) == ("HP", "EliteDesk 800")
     assert d.hardware.ram_bytes == 17179869184 and d.hardware.cpu == "Intel Core i5"
+    assert d.hardware.warranty_expiry == date(2028, 6, 30)
     assert d.network.mac_addresses == ["aa:bb:cc:dd:ee:01"]
     assert d.network.ip_addresses == ["10.0.0.5"]
     assert d.os.name == "Microsoft Windows 11 Pro" and d.os.version == "10.0.22631"
@@ -178,13 +194,22 @@ def test_ncentral_device_with_loaded_assets(nc):
     "device_class, expected",
     [
         ("Servers - Windows", DeviceType.SERVER),
-        ("Laptop - Windows", DeviceType.WORKSTATION),
-        ("Virtual Machine", DeviceType.VIRTUAL),
-        ("ESXi Host", DeviceType.HYPERVISOR),
+        ("Laptop - Windows", DeviceType.LAPTOP),
+        ("Workstations - Windows", DeviceType.WORKSTATION),
+        ("Desktop", DeviceType.DESKTOP),
+        ("Virtual Machine", DeviceType.VIRTUAL_MACHINE),
+        ("ESXi Host", DeviceType.HYPERVISOR_HOST),
         ("Printer", DeviceType.PRINTER),
         ("NAS Device", DeviceType.STORAGE),
-        ("Switch/Router", DeviceType.NETWORK),
+        ("Switch/Router", DeviceType.SWITCH),
+        ("Router", DeviceType.ROUTER),
+        ("Firewall", DeviceType.FIREWALL),
+        ("Wireless Access Point", DeviceType.WIRELESS_AP),
+        ("UPS", DeviceType.UPS),
+        ("Network Device", DeviceType.NETWORK),
+        ("Mobile Device", DeviceType.MOBILE),
         ("Other", DeviceType.OTHER),
+        ("Groups", None),  # whole words only: no "ups" inside "Groups"
         ("Mystery", None),
         (None, None),
     ],
@@ -247,6 +272,7 @@ def test_cwmanage_configuration_as_device(cwm):
             "modelNumber": "EliteDesk 800",
             "manufacturer": {"id": 9, "name": "HP"},
             "warrantyExpirationDate": "2028-06-30T00:00:00Z",
+            "installationDate": "2024-07-01T00:00:00Z",
             "osType": "Windows 11",
             "ipAddress": "10.0.0.5",
             "macAddress": "AABBCCDDEE01",
@@ -259,6 +285,7 @@ def test_cwmanage_configuration_as_device(cwm):
     assert ref.kind is EntityKind.DEVICE and ref.attributes == {"company_id": "250"}
     assert d.serial == "5CG1234" and d.hardware.manufacturer == "HP"
     assert d.hardware.warranty_expiry == date(2028, 6, 30)
+    assert d.hardware.purchase_date == date(2024, 7, 1)  # no purchaseDate: installation
     assert d.network.mac_addresses == ["aa:bb:cc:dd:ee:01"]
     assert d.raw["cwmanage"]["type"]["name"] == "Workstation"
     assert d.raw["cwmanage"]["ram"] == "16 GB"
@@ -359,6 +386,10 @@ def test_cloudradial_company_and_endpoint(cr):
     assert d.raw["cloudradial"]["anti_virus"] == "Defender"
     assert_round_trips(cref)
     assert_round_trips(eref)
+    vm = cr.to_device(
+        Endpoint.from_dict({"companyEndpointId": 1, "isServer": True, "isVirtual": True})
+    )
+    assert vm.device_type is DeviceType.VIRTUAL_MACHINE
 
 
 # -- AvePoint --------------------------------------------------------------------------

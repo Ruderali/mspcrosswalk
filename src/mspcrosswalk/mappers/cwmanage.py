@@ -7,6 +7,8 @@ ConnectPyse model       Archetype         Ref attributes
 ``Configuration``       :class:`Device`   ``company_id``
 ======================  ================  ===============================
 
+``purchase_date`` takes ``purchaseDate``, or ``installationDate`` when there is none.
+
 A ConnectWise Manage configuration is a *configuration item*: a documented asset record
 that may describe a device, or a licence, a domain, anything. Map only the configuration
 types that are devices, by your own rule::
@@ -115,6 +117,8 @@ def to_device(configuration: Configuration, platform: str = PLATFORM) -> Device:
             Hardware,
             manufacturer=name_of(configuration.manufacturer),
             model=text(configuration.modelNumber),
+            purchase_date=to_date(configuration.purchaseDate)
+            or to_date(configuration.installationDate),
             warranty_expiry=to_date(configuration.warrantyExpirationDate),
         ),
         os=facet(OperatingSystem, name=text(configuration.osType)),
@@ -131,6 +135,7 @@ def to_device(configuration: Configuration, platform: str = PLATFORM) -> Device:
         "serialNumber",
         "manufacturer",
         "modelNumber",
+        "purchaseDate",
         "warrantyExpirationDate",
         "osType",
         "ipAddress",

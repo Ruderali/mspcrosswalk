@@ -23,6 +23,7 @@ from mspcrosswalk import (
     Model,
     NetworkInterfaces,
     OperatingSystem,
+    Ownership,
     PlatformRef,
     Relationship,
     Subunit,
@@ -286,3 +287,35 @@ def test_entity_helpers():
     assert e.native_id("a") == "1" and e.native_id("z") is None
     assert [r.native_id for r in e.refs_for("a")] == ["1", "2"]
     assert e.platforms == {"a", "b"}
+
+
+def test_device_v1_payloads_upgrade():
+    """0.2.0 wrote Device and Hardware as version 1, with older device type names."""
+    old = {
+        "_type": "device",
+        "_v": 1,
+        "hostname": "vm1",
+        "device_type": "virtual",
+        "hardware": {"_type": "hardware", "_v": 1, "model": "VMware7,1", "virtual": True},
+        "sources": {"rmm": {"_type": "device", "_v": 1, "device_type": "hypervisor"}},
+    }
+    d = Device.from_dict(old)
+    assert d.device_type is DeviceType.VIRTUAL_MACHINE
+    assert d.hardware.model == "VMware7,1" and d.hardware.end_of_life is None
+    assert d.sources["rmm"].device_type is DeviceType.HYPERVISOR_HOST
+    assert d.ownership is None
+    assert d.to_dict()["_v"] == 2 and d.to_dict()["hardware"]["_v"] == 2
+    assert Device.from_dict({"_type": "device", "_v": 1, "device_type": None}).device_type is None
+
+
+def test_lifecycle_fields_round_trip_and_record_sources():
+    d = Device()
+    d.set_field("ownership", "client_supplied", source="psa")
+    d.set_field("hardware.end_of_support", "2031-01-01")
+    d.set_field("device_type", "wireless_ap")
+    assert d.ownership is Ownership.CLIENT_SUPPLIED and d.source_of("ownership") == "psa"
+    assert d.hardware.end_of_support == date(2031, 1, 1)
+    assert d.source_of("hardware.end_of_support") == "manual"
+    assert Device.from_json(d.to_json()) == d
+    assert DeviceType.VIRTUAL is DeviceType.VIRTUAL_MACHINE  # 0.2.0 alias
+    assert [o.value for o in Ownership] == ["owned", "leased", "client_supplied", "other"]
