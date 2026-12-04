@@ -1,4 +1,4 @@
-"""Exception tree for mspcrosswalk."""
+"""Exception and warning tree for mspcrosswalk."""
 
 from __future__ import annotations
 
@@ -16,4 +16,12 @@ class MappingConflictError(CrosswalkError):
 
 
 class ValidationError(CrosswalkError):
-    """Input data failed validation (bad kind, empty IDs, malformed CSV)."""
+    """Input data failed validation (bad kind, empty IDs, malformed payload)."""
+
+
+class IdentityConflictWarning(UserWarning):
+    """Linked platforms disagree on an identity field (serial, MAC, primary domain).
+
+    That usually means two different things were linked by mistake: a linking problem,
+    not a precedence problem. The lookup still returns the anchor's value.
+    """

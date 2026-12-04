@@ -4,17 +4,17 @@ from mspcrosswalk import (
     Crosswalk,
     ExactIdMatcher,
     FuzzyMatcher,
+    MemoryStore,
     NameMatcher,
     PlatformAdapter,
     PlatformRef,
     RecordAdapter,
-    SQLiteStore,
     StaticAdapter,
 )
 
 
 def test_ingest_creates_then_auto_links_deterministic():
-    cw = Crosswalk(SQLiteStore())
+    cw = Crosswalk(MemoryStore())
     r1 = cw.ingest([PlatformRef("psa", "1", "Acme Pty Ltd"), PlatformRef("psa", "2", "Beta")])
     assert len(r1.created) == 2
     r2 = cw.ingest([PlatformRef("rmm", "s1", "ACME")])

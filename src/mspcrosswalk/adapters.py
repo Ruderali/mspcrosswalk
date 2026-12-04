@@ -1,8 +1,10 @@
 """Adapter protocol: how platform clients feed refs into a crosswalk.
 
-``mspcrosswalk`` depends on no platform client. Anything with a ``platform`` name and
-``list_companies()`` / ``list_devices()`` methods that yield :class:`PlatformRef` works.
-For clients that return their own models or dicts, wrap them in :class:`RecordAdapter`.
+``mspcrosswalk``'s core depends on no platform client. Anything with a ``platform`` name and
+``list_companies()`` / ``list_devices()`` methods that yield :class:`PlatformRef` works
+(``list_subunits()`` too, optionally). For the supported clients, the optional
+:mod:`mspcrosswalk.mappers` build typed refs from the client's own models; for anything
+else, wrap records in :class:`RecordAdapter`.
 """
 
 from __future__ import annotations
@@ -70,11 +72,17 @@ class RecordAdapter:
         devices: Optional[Callable[[], Iterable[Any]]] = None,
         company_fields: Optional[Mapping[str, FieldSpec]] = None,
         device_fields: Optional[Mapping[str, FieldSpec]] = None,
+        subunits: Optional[Callable[[], Iterable[Any]]] = None,
+        subunit_fields: Optional[Mapping[str, FieldSpec]] = None,
     ) -> None:
         self.platform = platform
         self._companies = companies
         self._devices = devices
+        self._subunits = subunits
         self.company_fields = dict(company_fields or {"native_id": "id", "name": "name"})
+        self.subunit_fields = dict(
+            subunit_fields or {"native_id": "id", "name": "name", "company_id": "company_id"}
+        )
         self.device_fields = dict(
             device_fields or {"native_id": "id", "name": "hostname", "company_id": "company_id"}
         )
@@ -106,6 +114,11 @@ class RecordAdapter:
             return []
         return list(self._convert(self._devices(), self.device_fields, EntityKind.DEVICE))
 
+    def list_subunits(self) -> Iterable[PlatformRef]:
+        if self._subunits is None:
+            return []
+        return list(self._convert(self._subunits(), self.subunit_fields, EntityKind.SUBUNIT))
+
 
 class StaticAdapter:
     """Adapter over fixed lists of refs: handy for CSV exports and tests."""
@@ -115,13 +128,18 @@ class StaticAdapter:
         platform: str,
         companies: Sequence[PlatformRef] = (),
         devices: Sequence[PlatformRef] = (),
+        subunits: Sequence[PlatformRef] = (),
     ) -> None:
         self.platform = platform
         self._companies = list(companies)
         self._devices = list(devices)
+        self._subunits = list(subunits)
 
     def list_companies(self) -> Iterable[PlatformRef]:
         return list(self._companies)
 
     def list_devices(self) -> Iterable[PlatformRef]:
         return list(self._devices)
+
+    def list_subunits(self) -> Iterable[PlatformRef]:
+        return list(self._subunits)

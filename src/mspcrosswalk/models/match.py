@@ -5,16 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from mspcrosswalk.models._serial import Model
 from mspcrosswalk.models.entity import PlatformRef
 
 
 @dataclass
-class MatchSuggestion:
+class MatchSuggestion(Model):
     """A proposed link between an unmapped ref and a candidate ref (and its entity, if any).
 
-    ``auto_apply`` is True only for deterministic matchers (exact ID, normalised name,
-    domain). Fuzzy suggestions always have ``auto_apply=False`` and need a human to confirm.
+    ``auto_apply`` is True only for deterministic matchers (exact ID, serial, MAC,
+    normalised company name, domain). Fuzzy and hostname suggestions always have
+    ``auto_apply=False`` and need a human to confirm.
     """
+
+    TYPE = "match_suggestion"
 
     ref: PlatformRef
     candidate: PlatformRef

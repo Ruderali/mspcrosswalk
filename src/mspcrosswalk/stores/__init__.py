@@ -1,8 +1,10 @@
-"""Mapping store backends."""
+"""Mapping store interface and the in-memory default.
 
-from mspcrosswalk.stores.base import MappingStore
-from mspcrosswalk.stores.json_store import JSONStore
+Persistent stores (SQLite, a JSON file kept in git, Postgres) are docs recipes, proven
+with :class:`mspcrosswalk.testing.StoreContract`.
+"""
+
+from mspcrosswalk.stores.base import KindLike, MappingStore
 from mspcrosswalk.stores.memory import MemoryStore
-from mspcrosswalk.stores.sqlite_store import SQLiteStore
 
-__all__ = ["JSONStore", "MappingStore", "MemoryStore", "SQLiteStore"]
+__all__ = ["KindLike", "MappingStore", "MemoryStore"]
