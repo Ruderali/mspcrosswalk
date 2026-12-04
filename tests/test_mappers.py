@@ -87,7 +87,7 @@ def test_ncentral_customer(nc):
     )
     ref = nc.company_ref(customer)
     assert (ref.platform, ref.native_id, ref.kind) == ("ncentral", "100", EntityKind.COMPANY)
-    assert ref.attributes == {"external_id": "AT-42", "service_org_id": "50"}
+    assert ref.attributes == {"external_id": "AT-42"}
     c = ref.record
     assert isinstance(c, Company)
     assert c.name == "Acme Pty Ltd" and c.phone == "02 5550 0100"

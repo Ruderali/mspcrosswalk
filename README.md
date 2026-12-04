@@ -1,26 +1,45 @@
 # mspcrosswalk
 
-Cross-platform company and device identity mapping, plus count reconciliation, for MSP tooling.
+Cross-platform identity mapping and typed archetypes for MSP tooling.
 
-Every platform an MSP runs has its own ID for the same client: the PSA company ID, the RMM site
-ID, the documentation platform's organisation ID, the security agent's tenant ID, the
-distributor's customer number. `mspcrosswalk` keeps one mapping table across all of them,
-suggests matches for records that aren't mapped yet, and turns "do the agent counts match what
-we bill?" into a single function call.
+Every platform an MSP runs has its own ID for the same client and the same machine: the PSA
+company ID, the RMM customer and site IDs, the security agent's organisation ID, the
+documentation platform's configuration ID. `mspcrosswalk` keeps one identity table across all
+of them, and turns each platform's records into shared, typed models, so you can ask for one
+device and get everything the estate knows about it, with every value's source.
 
-- **Entities and refs.** An `Entity` (company, device or user) holds one `PlatformRef` per
-  platform: native ID, name and free-form attributes.
-- **Pluggable storage.** `MappingStore` with SQLite, JSON (git-friendly) and in-memory backends.
-- **Matchers.** Exact cross-reference ID, normalised name (drops "Pty Ltd", "Inc", punctuation,
-  case), shared domain, and fuzzy name similarity with a confidence score. Fuzzy matches are
-  suggestions only: they are never applied without a human confirming them.
-- **Adapters.** A `Protocol` with `list_companies()` / `list_devices()`. Any platform client can
-  plug in; `mspcrosswalk` depends on none of them.
-- **Reconciliation.** `reconcile(observed, contracted)` gives a per-company variance report as
-  dataclasses and CSV, with a `reason` column for a human to fill in, and carries reasons
-  forward to next month while the variance is unchanged.
+- **Identity table.** An `Entity` (company, subunit, device or user) holds one `PlatformRef` per
+  platform record: native ID, name, loose attributes and a typed record.
+- **Archetypes built from facets.** `Company`, `Subunit` and `Device`, each a small core plus
+  optional facets (`Hardware`, `OperatingSystem`, `NetworkInterfaces`, `Agent`, `Firmware`,
+  `Address`). Every field is nullable; unmapped vendor fields travel in a per-platform raw tail.
+- **Lookups with precedence.** `cw.get_device(ncentral="123")`: the platform you look up by wins;
+  other platforms only fill gaps, in an order you choose; every disagreement is reported.
+- **Matching.** Exact cross-IDs, normalised company names and shared domains for companies;
+  serial and MAC for devices. Fuzzy names and hostnames are only ever suggestions. Human
+  confirmations and rejections are stored, so a rebuilt table remembers them.
+- **Serialisation.** Every model has `to_dict` / `from_dict` / `to_json` / `from_json`, JSON-safe,
+  versioned (`_type`, `_v`) and lossless.
+- **Mappers** from the clients' own models: N-central, ConnectWise Manage, ThreatLocker,
+  CloudRadial and AvePoint, as optional extras.
+- **Bring your own storage.** `MappingStore` is the interface, `MemoryStore` the default, and a
+  contract test suite proves any store you write. SQLite and JSON-in-git stores are
+  [recipes](docs/recipes/README.md).
 
-Standard library only. Python 3.9+.
+The core is standard library only. Python 3.9+.
+
+## Plumbing, not water features
+
+`mspcrosswalk` is a library, not a platform. It provides what every MSP would otherwise build the
+same way: identity mapping, typed models, mappers, cheap lookups and serialisation. Anything two
+competent MSPs would build differently (reports, migrations, storage lifecycle, access control,
+deciding which platform is the source of truth) is yours, and the [recipes](docs/recipes/README.md)
+show how to build it on top.
+
+- **The source of truth is the caller's call**, made per lookup by choosing the anchor.
+- **Empty fields stay empty.** The library fills what platforms reliably provide, lets you fill
+  the rest by hand, and passes everything else through raw. It never invents data.
+- **Storage is yours.** The library guarantees the shape of the data, never where it lives.
 
 ## Installation
 
@@ -28,183 +47,202 @@ Standard library only. Python 3.9+.
 pip install git+https://github.com/Ruderali/mspcrosswalk.git
 ```
 
+With mappers (each pulls in its client library):
+
+```bash
+pip install "mspcrosswalk[ncentral] @ git+https://github.com/Ruderali/mspcrosswalk.git"
+pip install "mspcrosswalk[mappers] @ git+https://github.com/Ruderali/mspcrosswalk.git"   # all
+```
+
+| Extra | Client | Maps |
+|---|---|---|
+| `ncentral` | [npycentral](https://pypi.org/project/npycentral/) | Customer → Company, Site → Subunit, Device → Device |
+| `cwmanage` | [ConnectPyse-Manage](https://pypi.org/project/ConnectPyse-Manage/) | Company → Company, Configuration → Device |
+| `threatlocker` | [threatlockerpy](https://github.com/Ruderali/threatlockerpy) | Organization → Company, Computer → Device |
+| `cloudradial` | [cloudradialpy](https://github.com/Ruderali/cloudradialpy) | Company → Company, Endpoint → Device |
+| `avepoint` | [avepointpy](https://github.com/Ruderali/avepointpy) | Customer → Company |
+
 For development:
 
 ```bash
 git clone https://github.com/Ruderali/mspcrosswalk.git
 cd mspcrosswalk
 python -m venv .venv
-.venv/bin/pip install -e ".[dev]"   # .venv\Scripts\pip on Windows
+.venv/bin/pip install -e ".[dev]"   # .venv\Scripts\pip on Windows; includes every mapper
 pytest
 ```
 
 ## Credentials
 
-None. `mspcrosswalk` never calls a platform API itself. You fetch records with whichever client
-you already use and hand them over as refs (or through an adapter), so credentials stay in those
-clients.
+None. `mspcrosswalk` never calls a platform API. You fetch records with each platform's client,
+which holds its own credentials, and hand the client's models to a mapper.
 
-## Configuration
+## Worked example
 
-There's nothing to configure through the environment; you choose the store in code. These are
-conventions the examples use, not variables the library reads:
-
-| Variable | Used for | Example |
-|---|---|---|
-| `CROSSWALK_DB` | Path to the SQLite mapping database | `./crosswalk.db` |
-| `CROSSWALK_JSON` | Path to a JSON mapping file kept in git | `./mapping/companies.json` |
-
-## Worked example: align companies, then reconcile agent counts
-
-Three platforms, each with its own view of the same clients:
+Map three platforms' records, link them, and look one device up across all of them:
 
 ```python
-from mspcrosswalk import Crosswalk, PlatformRef, SQLiteStore, StaticAdapter
+# nc, cr and tl are npycentral, cloudradialpy and threatlockerpy clients, set up as usual.
+from mspcrosswalk import Crosswalk, ExactIdMatcher, default_matchers
+from mspcrosswalk.mappers import cloudradial, ncentral, threatlocker
 
-cw = Crosswalk(SQLiteStore("crosswalk.db"))
+cw = Crosswalk(
+    # N-central's customer externalId holds the PSA key that CloudRadial also stores
+    matchers=[ExactIdMatcher("external_id", candidate_attr="psa_id"), *default_matchers()],
+    fill_order=["cloudradial", "threatlocker"],   # gap-fillers, in order
+)
 
-# 1. The PSA is the source of truth for companies. Seed from it.
-psa = StaticAdapter("psa", companies=[
-    PlatformRef("psa", "100", "Acme Pty Ltd", attributes={"website": "https://acme.example"}),
-    PlatformRef("psa", "101", "Smith & Jones Accounting"),
-    PlatformRef("psa", "102", "Northwind Traders, Inc."),
-])
-cw.ingest_adapter(psa)            # three new entities
-
-# 2. RMM sites: names differ in case and legal suffix, so the name matcher links them.
-rmm = StaticAdapter("rmm", companies=[
-    PlatformRef("rmm", "site-a", "ACME"),
-    PlatformRef("rmm", "site-n", "Northwind Traders"),
-])
-result = cw.ingest_adapter(rmm)
-print([(s.ref.native_id, s.matcher) for s in result.linked])
-# [('site-a', 'name'), ('site-n', 'name')]
-
-# 3. Documentation platform: one domain match (auto), one fuzzy match (needs review).
-docs = StaticAdapter("docs", companies=[
-    PlatformRef("docs", "9001", "Acme Widgets", attributes={"domain": "acme.example"}),
-    PlatformRef("docs", "9002", "Smith Jones Accountants"),
-])
-result = cw.ingest_adapter(docs)
+# 1. Companies and sites. Names, domains and cross-IDs link them; fuzzy names only suggest.
+cw.ingest(ncentral.company_ref(c) for c in nc.get_customers())
+cw.ingest(ncentral.subunit_ref(s) for s in nc.get_all_sites())
+cw.ingest(cloudradial.company_ref(c) for c in cr.list_companies())
+result = cw.ingest(threatlocker.company_ref(o) for o in tl.list_organizations())
 for s in result.needs_review:
     print(f"{s.ref.name!r} -> {s.candidate.name!r}  {s.matcher} {s.confidence:.2f}")
-# 'Smith Jones Accountants' -> 'Smith & Jones Accounting'  fuzzy 0.86
-cw.confirm(result.needs_review[0])  # a human said yes
+    # a human decides: cw.confirm(s) or cw.reject(s)
 
-# Translate IDs between any two platforms
-cw.resolve("docs", "9002", "psa")     # '101'
-[e.name for e in cw.missing_on("rmm")]  # ['Smith & Jones Accounting']
+# 2. Devices. Serial and MAC link automatically; hostname-only matches are suggestions.
+cw.ingest(ncentral.device_ref(d) for d in nc.get_devices())
+cw.ingest(cloudradial.device_ref(e) for e in cr.list_endpoints())
+cw.ingest(threatlocker.device_ref(c) for c in tl.list_computers())
+cw.sync_relationships()   # subunit -> company, device -> subunit / company
+
+# 3. One device, everything the estate knows.
+device = cw.get_device(ncentral="1001")
+device.hostname                         # 'ACME-PC01'
+device.os.version                       # '23H2'
+device.source_of("os.version")          # 'cloudradial'  (N-central's list call had none)
+device.agent.agent_version              # '9.3.1'
+device.sources["threatlocker"].hostname # ThreatLocker's own record, untouched
+device.conflicts                        # [Conflict(path='hostname', kept='ncentral', other='cloudradial')]
+device.unlinked_platforms               # []  (or the fill_order platforms it isn't on)
+device.raw["ncentral"]["deviceClass"]   # unmapped vendor fields, per platform
 ```
 
-Now reconcile RMM agents against contracted units. Devices carry their RMM site ID, so
-`counts_by_company` translates them to PSA company IDs first:
+### Precedence, in three rules
+
+1. **The anchor wins, always.** `get_device(ncentral="123")` takes N-central's value for every
+   field N-central fills. If N-central has no device 123 in the table, it raises `NotFoundError`;
+   it never searches other platforms for something that might be what you meant.
+2. **Other platforms only fill gaps, in order.** `fill_order` on the `Crosswalk` is the default;
+   pass `fill_order=[...]` to a lookup to override it, or `[]` for the anchor alone. A platform
+   the entity isn't linked on is skipped and listed in `unlinked_platforms`.
+3. **Disagreements are reported, never resolved silently.** `field_sources` and
+   `source_of(path)` say where each value came from, `sources[platform]` keeps every platform's
+   full record, and `conflicts` lists the disagreements. A disagreement on an identity field
+   (serial, MAC, a company's primary domain) also raises `IdentityConflictWarning`: it usually
+   means two different things were linked by mistake.
+
+There are no per-field rules ("warranty from IT Glue"); that's a
+[recipe](docs/recipes/per-field-precedence.md) on `sources`.
+
+### Filling fields by hand
 
 ```python
-from mspcrosswalk import EntityKind, counts_by_company, reconcile, to_csv
-
-devices = [
-    PlatformRef("rmm", f"dev-{i}", kind=EntityKind.DEVICE, attributes={"company_id": "site-a"})
-    for i in range(12)
-] + [
-    PlatformRef("rmm", f"nw-{i}", kind=EntityKind.DEVICE, attributes={"company_id": "site-n"})
-    for i in range(5)
-]
-observed = counts_by_company(devices, store=cw.store, target_platform="psa")
-contracted = {"100": 10, "101": 4, "102": 5}   # from your PSA contracts
-names = {e.native_id("psa"): e.name for e in cw.store.all("company")}
-
-report = reconcile(observed, contracted, names=names, tolerance=0, label="2026-12 agents")
-for row in report.variances:
-    print(row.company_name, row.observed, row.contracted, row.variance, row.status)
-# Smith & Jones Accounting 0 4 -4 missing_source
-# Acme Pty Ltd 12 10 2 over
-
-to_csv(report, "agents-2026-12.csv")
+device.set_field("hardware.warranty_expiry", "2028-06-30")         # on this object
+cw.set_manual(device.entity_id, "hardware.warranty_expiry", "2028-06-30")   # persisted
 ```
 
-`agents-2026-12.csv`:
+Manual values fill whatever gaps remain after every platform, with source `"manual"`.
 
-```csv
-company_id,company_name,observed,contracted,variance,status,reason
-101,Smith & Jones Accounting,0,4,-4,missing_source,
-100,Acme Pty Ltd,12,10,2,over,
-102,"Northwind Traders, Inc.",5,5,0,match,
-```
+### Finding and counting
 
-Someone fills in the `reason` column ("RMM not deployed yet", "2 lab PCs, not billable"). Next
-month, carry those reasons over wherever the variance hasn't moved:
+`find_*` filters run against the identity table only (no API calls, no cache) and return entities:
 
 ```python
-from mspcrosswalk import apply_reasons, read_csv
-
-last = read_csv("agents-2026-12.csv")
-report = apply_reasons(reconcile(observed, contracted, names=names), last)
-print(len(report.unexplained), "variances still need a reason")
+cw.find_companies(name_like="bcorp*")
+cw.find_companies(linked_on="ncentral", not_linked_on="threatlocker")   # coverage gaps
+cw.find_devices(ncentral_id="1001")
 ```
 
-Statuses: `match` (within `tolerance`), `over` (more in use than contracted), `under`,
-`missing_contract` (in use, no contract line) and `missing_source` (billed, nothing observed).
-
-## Plugging in a platform client
-
-Anything with a `platform` attribute and `list_companies()` / `list_devices()` returning
-`PlatformRef`s is an adapter. For clients that return their own models or dicts, map fields
-with `RecordAdapter` (dotted paths or callables; extra keys become attributes):
+`count_by` counts refs by the company (or anything) they belong to, keyed on any platform:
 
 ```python
-from mspcrosswalk import RecordAdapter
-
-psa_adapter = RecordAdapter(
-    "psa",
-    companies=lambda: psa_client.list_companies(active=True),
-    company_fields={"native_id": "id", "name": "company_name", "website": "web_address"},
-)
-rmm_adapter = RecordAdapter(
-    "rmm",
-    companies=lambda: rmm_client.list_sites(),
-    devices=lambda: rmm_client.list_devices(),
-    company_fields={"native_id": "uid", "name": "name", "psa_id": "variables.psa_company_id"},
-    device_fields={"native_id": "uid", "name": "hostname", "company_id": "site_uid",
-                   "serial": "serial_number"},
-)
+cw.count_by(rmm_device_refs, to="psa")    # {'100': 12, '102': 5, '__unmapped__': 1}
 ```
 
-If one platform stores another's ID (a site variable, a custom field), add an `ExactIdMatcher`
-so those links are made with full confidence:
+## Subunits and relationships
+
+A subunit is a subdivision of a company that holds devices: an N-central site, a Datto site.
+One company can have many. "This site belongs to this company" is a *relationship*, kept apart
+from identity ("this IT Glue org *is* this PSA company"):
 
 ```python
-from mspcrosswalk import Crosswalk, ExactIdMatcher, default_matchers
-
-cw = Crosswalk(store, matchers=[ExactIdMatcher("psa_id", candidate_platform="psa"),
-                                *default_matchers()])
+cw.sync_relationships()                       # from the native IDs mappers record on refs
+cw.relate(site_id, "company", company_id, role="primary")    # or by hand, with a role
+cw.subunits_of(company_id)                     # every subunit of a company
+cw.get_subunit(ncentral="501").company_id      # canonical company ID
 ```
 
-## How ingest decides
+## Matching
 
 For each ref passed to `Crosswalk.ingest()`:
 
-1. Already mapped: refresh its name and attributes.
-2. Deterministic matchers (exact ID, name, domain) all point at **one** entity: link it.
-3. Otherwise, if any matcher (including fuzzy) found candidates: return them in
-   `result.needs_review` and leave the ref unmapped. Use `cw.confirm(s)` or `cw.reject(s)`.
-4. No candidates at all: create a new entity (or list it in `result.unmatched` with
+1. Already mapped: refresh its name, attributes and record.
+2. A human confirmed it matches a mapped ref before: link it.
+3. Deterministic matchers all point at **one** entity with no ref on this platform yet: link it.
+4. Otherwise, if any matcher found candidates: return them in `result.needs_review` and leave the
+   ref unmapped. `cw.confirm(s)` or `cw.reject(s)`.
+5. No candidates at all: create a new entity (or list it in `result.unmatched` with
    `create_unmatched=False`).
 
-## Stores
+| Kind | Automatic | Suggestion only |
+|---|---|---|
+| Company | `ExactIdMatcher`, `NameMatcher` (drops "Pty Ltd", "Inc", punctuation, case), `DomainMatcher` | `FuzzyMatcher` |
+| Subunit | `ExactIdMatcher` | `FuzzyMatcher` |
+| Device | `SerialMatcher`, `MacMatcher` (placeholder serials and null MACs ignored) | `HostnameMatcher` (scored higher when both refs map to the same company) |
 
-| Store | When |
-|---|---|
-| `SQLiteStore(path)` | Default choice. Indexed lookups, one file, fine for thousands of devices. |
-| `JSONStore(path)` | Small estates; keep the mapping in git and review changes as diffs. |
-| `MemoryStore()` | Tests and one-off scripts. |
+Hostnames get their own normaliser (`normalise_hostname`): the company-name normaliser would turn
+`ACME-CO` into `acme`. Known false link: cloned virtual machines can share a serial. Reject the
+pair and it stays apart.
 
-Write your own by subclassing `MappingStore` and implementing `get`, `find`, `save`, `delete`
-and `iter_entities`.
+`confirm()` and `reject()` store a `Decision`. Rejected pairs are never suggested again, and
+confirmed pairs relink after the table is rebuilt from the platforms. **Persist decisions,
+whatever store you use**: they are the one part of the table that can't be rebuilt.
+
+## Serialisation
+
+```python
+data = device.to_dict()        # JSON-native: ISO datetimes, enum values, nested _type/_v
+Device.from_dict(data) == device              # always
+Model.from_json(device.to_json())             # dispatches on _type
+```
+
+`from_dict` refuses a payload of another type, a newer schema version, or unknown keys, with a
+clear `ValidationError`. A snapshot is `json.dump([e.to_dict() for e in store.all()], f)`.
+
+## Storage
+
+`MemoryStore` is the default and the only store in the library. To keep the table somewhere,
+implement `MappingStore` (entities, decisions and relationships) and prove it:
+
+```python
+from mspcrosswalk.testing import StoreContract
+
+class TestMyStore(StoreContract):
+    def make_store(self):
+        return MyStore(...)       # fresh and empty
+```
+
+The suite checks the backend methods, that a ref never belongs to two entities, lossless round
+trips of every model, and that decisions and relationships persist. See the
+[SQLite](docs/recipes/sqlite-store.md) and [JSON-in-git](docs/recipes/json-file-store.md) recipes.
 
 ## Documentation
 
+- [docs/vocabulary.md](docs/vocabulary.md): what every term means, and what each platform calls it.
 - [docs/api-reference.md](docs/api-reference.md): every public class and function.
+- [docs/recipes/](docs/recipes/README.md): stores, count reconciliation, per-field precedence,
+  coverage and migration.
 - [docs/agents.md](docs/agents.md): guidance for AI agents using this library.
+
+## Upgrading from 0.1
+
+0.2 is a breaking release. `SQLiteStore`, `JSONStore`, `reconcile()`, `counts_by_company()` and
+the CSV helpers are gone: the stores and the reconciliation workflow are now recipes, and
+`counts_by_company(refs, store, target_platform)` is `cw.count_by(refs, to=target_platform)`.
+`MappingStore` gained abstract methods for decisions and relationships. Phase-one refs without
+records still work: lookups build an archetype from the ref's name.
 
 ## Licence
 

@@ -3,8 +3,7 @@
 =====================  ================  =============================================
 npycentral model       Archetype         Ref attributes
 =====================  ================  =============================================
-``Customer``           :class:`Company`  ``external_id``, ``external_id2``,
-                                         ``service_org_id``
+``Customer``           :class:`Company`  ``external_id``, ``external_id2``
 ``Site``               :class:`Subunit`  ``company_id`` (the customer ID)
 ``Device``             :class:`Device`   ``company_id``, ``subunit_id`` (site ID)
 =====================  ================  =============================================
@@ -119,7 +118,6 @@ def company_ref(customer: Customer, platform: str = PLATFORM) -> PlatformRef:
         attributes=attrs(
             external_id=text(customer.externalId),
             external_id2=text(customer.externalId2),
-            service_org_id=native_id(customer.soId),
         ),
     )
 
