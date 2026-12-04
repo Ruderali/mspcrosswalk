@@ -170,7 +170,8 @@ class Crosswalk:
         """Matcher suggestions for ``ref`` against mapped refs, best first.
 
         Candidates on the entity that already holds ``ref`` are skipped, and so is any
-        entity holding a ref a human rejected against ``ref``.
+        entity holding a ref a human rejected against ``ref``. Each matcher suggests an
+        entity at most once (its best-scoring ref).
         """
         rejected = self.store.rejected_keys(ref)
         candidates: list[tuple[PlatformRef, str]] = []
@@ -180,11 +181,14 @@ class Crosswalk:
                 continue
             candidates.extend((r, entity.canonical_id) for r in entity.refs)
         owner = {id(r): cid for r, cid in candidates}
-        out: list[MatchSuggestion] = []
+        best: dict[tuple[str, str], MatchSuggestion] = {}
         for matcher in self.matchers:
             for s in matcher.match(ref, [r for r, _ in candidates]):
                 s.entity_id = owner[id(s.candidate)]
-                out.append(s)
+                key = (s.entity_id, s.matcher)  # one per matcher per entity
+                if key not in best or s.confidence > best[key].confidence:
+                    best[key] = s
+        out = list(best.values())
         out.sort(key=lambda s: (s.auto_apply, s.confidence), reverse=True)
         return out
 
