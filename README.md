@@ -136,6 +136,21 @@ device.raw["ncentral"]["deviceClass"]   # unmapped vendor fields, per platform
 There are no per-field rules ("warranty from IT Glue"); that's a
 [recipe](docs/recipes/per-field-precedence.md) on `sources`.
 
+### As a JSON-safe dict
+
+For tool layers, HTTP handlers and anything else that wants plain data and explicit
+parameters, `describe_device`, `describe_company` and `describe_subunit` return the same lookup
+as a dict:
+
+```python
+from mspcrosswalk import describe_device
+
+describe_device(cw, "ncentral", "1001")
+# {'kind': 'device', 'entity_id': '...', 'anchor': {...}, 'merged': {...},
+#  'field_sources': {...}, 'sources': {'ncentral': {...}, 'cloudradial': {...}},
+#  'conflicts': [...], 'unlinked_platforms': []}
+```
+
 ### Filling fields by hand
 
 ```python
@@ -236,6 +251,11 @@ trips of every model, and that decisions and relationships persist. See the
 - [docs/recipes/](docs/recipes/README.md): stores, count reconciliation, per-field precedence,
   coverage and migration.
 - [docs/agents.md](docs/agents.md): guidance for AI agents using this library.
+
+## Changes in 0.3.1
+
+Adds `describe_company`, `describe_device` and `describe_subunit`: lookups returned as JSON-safe
+dicts, with explicit parameters for tool layers. Nothing else changed.
 
 ## Upgrading from 0.2
 

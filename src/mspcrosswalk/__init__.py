@@ -3,6 +3,7 @@
 from mspcrosswalk._version import __version__
 from mspcrosswalk.adapters import PlatformAdapter, RecordAdapter, StaticAdapter
 from mspcrosswalk.crosswalk import CROSSWALK, UNMAPPED, Crosswalk, IngestResult
+from mspcrosswalk.describe import describe_company, describe_device, describe_subunit
 from mspcrosswalk.exceptions import (
     CrosswalkError,
     IdentityConflictWarning,
@@ -114,6 +115,9 @@ __all__ = [
     "Verdict",
     "__version__",
     "default_company_matchers",
+    "describe_company",
+    "describe_device",
+    "describe_subunit",
     "default_device_matchers",
     "default_matchers",
     "json_safe",

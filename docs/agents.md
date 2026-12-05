@@ -31,6 +31,7 @@ or "do agent counts match contracts?".
 | Task | Call |
 |---|---|
 | Everything about one device | `cw.get_device(ncentral="1001", fill_order=[...])` |
+| The same, as a JSON-safe dict | `describe_device(cw, "ncentral", "1001")` (also `describe_company`, `describe_subunit`) |
 | One company / subunit | `cw.get_company(psa="100")`, `cw.get_subunit(ncentral="501")` |
 | Search the table | `cw.find_devices(name_like="acme-*")`, `cw.find_companies(ncentral_id="100")` |
 | Coverage gaps | `cw.find_companies(linked_on="psa", not_linked_on="threatlocker")` |
@@ -59,6 +60,12 @@ facts = {path: (value, d.source_of(path)) for path, value in d.leaves().items()}
 
 Then say what's missing: `d.unlinked_platforms` lists platforms in `fill_order` the device isn't
 on, which is often the most useful part of the answer ("not protected by ThreatLocker").
+
+If you're calling the library through a tool layer, `describe_device(cw, platform, native_id)`
+returns the same thing as one JSON-safe dict: `merged`, `field_sources`, `sources` (each
+platform's own record), `conflicts` and `unlinked_platforms`. `describe_company` and
+`describe_subunit` work the same way. All three take explicit parameters (no `**kwargs`), so a
+schema builder can see every argument once `cw` is bound.
 
 ## Presenting suggestions
 

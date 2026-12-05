@@ -211,6 +211,30 @@ Normalisers: `normalise_name`, `normalise_domain`, `normalise_hostname`, `normal
 device_fields=, subunit_fields=)` for records no mapper covers; `StaticAdapter(platform,
 companies=, devices=, subunits=)` over fixed lists.
 
+## Describe functions
+
+```python
+describe_company(cw, platform, native_id, fill_order=None, include_raw=False) -> dict
+describe_subunit(cw, platform, native_id, fill_order=None, include_raw=False) -> dict
+describe_device(cw, platform, native_id, fill_order=None, include_raw=False) -> dict
+```
+
+`cw.get(kind, platform, native_id, fill_order)` returned as a JSON-safe dict, for tool layers and
+handlers that build schemas from signatures (every parameter is explicit). Keys:
+
+| Key | Contents |
+|---|---|
+| `kind`, `entity_id`, `anchor` | What was described, its canonical ID, and `{"platform", "native_id"}` |
+| `merged` | The merged archetype's data fields (facets as nested dicts, ISO dates, enum values) |
+| `field_sources` | Dotted path → platform (or `"manual"` / `"crosswalk"`) that supplied it |
+| `sources` | Each used platform's own record, same shape as `merged` |
+| `conflicts` | `[{"path", "kept", "other"}]` |
+| `unlinked_platforms` | `fill_order` platforms the entity isn't linked on |
+| `raw` | Only with `include_raw=True`: each platform's unmapped vendor fields |
+
+`native_id` is converted with `str()`. Raises `NotFoundError` when `platform` has no record of
+that kind with that ID, like `get`.
+
 ## Exceptions and warnings
 
 `CrosswalkError` → `NotFoundError`, `MappingConflictError`, `ValidationError`.
